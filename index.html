@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hotel SWAMI</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+<style>
+body{background:#f6f7fb}
+
+/* CARD SIZE FIX */
+.menu-card{
+height:260px;
+display:flex;
+flex-direction:column;
+}
+
+.image-box{
+height:130px;
+overflow:hidden;
+background:#eee;
+}
+
+.image-box img{
+width:100%;
+height:100%;
+object-fit:cover;
+cursor:pointer;
+}
+
+.card-body{
+flex:1;
+display:flex;
+flex-direction:column;
+justify-content:space-between;
+padding:8px;
+}
+
+/* QTY CONTROL */
+.qty-control{
+display:flex;
+justify-content:center;
+align-items:center;
+gap:8px;
+margin-top:4px;
+}
+
+.qty-btn{
+width:28px;
+height:28px;
+padding:0;
+}
+
+/* BILL PANEL */
+.billing-box{
+position:fixed;
+bottom:0;
+left:0;
+right:0;
+background:white;
+border-top:2px solid #ddd;
+padding:10px;
+}
+
+.recipe-grid{margin-bottom:270px}
+
+.bill-item{
+display:flex;
+justify-content:space-between;
+align-items:center;
+border-bottom:1px solid #eee;
+padding:4px 0;
+}
+</style>
+</head>
+
+<body>
+
+<!-- ADMIN PASSWORD MODAL -->
+<div class="modal fade" id="passwordModal" data-bs-backdrop="static" data-bs-keyboard="false">
+<div class="modal-dialog modal-sm">
+<div class="modal-content">
+<div class="modal-header"><h5>Admin Verification Required</h5></div>
+<div class="modal-body">
+<p class="text-muted">Please enter admin password to continue</p>
+<input type="password" class="form-control" id="adminPass" placeholder="Enter password">
+</div>
+<div class="modal-footer">
+<button class="btn btn-primary w-100" onclick="verifyPassword()">Verify</button>
+</div>
+</div>
+</div>
+</div>
+
+<!-- PAYMENT MODAL (CASH & BALANCE) -->
+<div class="modal fade" id="paymentModal" data-bs-backdrop="static" data-bs-keyboard="false">
+<div class="modal-dialog modal-sm">
+<div class="modal-content">
+<div class="modal-header"><h5>Payment Details</h5></div>
+<div class="modal-body">
+<p class="mb-2"><strong>Bill Amount: ₹<span id="paymentBillAmount">0</span></strong></p>
+<label class="form-label">Enter Cash Amount</label>
+<input type="number" class="form-control mb-2" id="cashAmount" placeholder="Enter cash amount" min="0">
+<div id="balanceDisplay"></div>
+</div>
+<div class="modal-footer">
+<button class="btn btn-primary" onclick="confirmPayment()">Confirm Payment</button>
+<button class="btn btn-secondary" onclick="closePaymentModal()">Cancel</button>
+</div>
+</div>
+</div>
+</div>
+
+<div class="container py-3">
+
+<h4 class="text-center">Hotel SWAMI</h4>
+
+<input class="form-control mb-2" placeholder="Search item..." oninput="searchItems(this.value)">
+
+<div class="d-flex gap-2 mb-2">
+<button class="btn btn-primary w-100" data-bs-toggle="modal" data-bs-target="#addModal">Add Recipe</button>
+<button class="btn btn-secondary w-100" data-bs-toggle="modal" data-bs-target="#historyModal">History</button>
+</div>
+
+<div id="categoryTabs" class="mb-2"></div>
+<div class="row recipe-grid" id="recipeGrid"></div>
+
+<div class="alert alert-success text-center">
+Today Sales ₹<span id="dailyTotal">0</span>
+</div>
+
+</div>
+
+<!-- BILL -->
+<div class="billing-box shadow">
+
+<div id="billItems"></div>
+
+<div class="d-flex justify-content-between mt-2">
+<strong>Total ₹<span id="total">0</span></strong>
+</div>
+
+<div class="d-flex gap-2 mt-2">
+<button class="btn btn-success w-100" onclick="showPaymentModal()">Checkout</button>
+<button class="btn btn-warning w-100" onclick="printReceipt()">Print</button>
+<button class="btn btn-danger w-100" onclick="clearBill()">Clear</button>
+</div>
+
+</div>
+
+<!-- ADD RECIPE -->
+<div class="modal fade" id="addModal">
+<div class="modal-dialog">
+<div class="modal-content">
+<div class="modal-header"><h5>Add Recipe</h5></div>
+<div class="modal-body">
+<input class="form-control mb-2" id="img" placeholder="Image URL">
+<input class="form-control mb-2" id="name" placeholder="Name">
+<input class="form-control mb-2" id="price" type="number" placeholder="Price">
+<input class="form-control" id="category" placeholder="Category">
+</div>
+<div class="modal-footer">
+<button class="btn btn-primary" onclick="addRecipe()">Add</button>
+</div>
+</div>
+</div>
+</div>
+
+<!-- HISTORY -->
+<div class="modal fade" id="historyModal">
+<div class="modal-dialog modal-lg">
+<div class="modal-content">
+<div class="modal-header"><h5>Sales History</h5></div>
+<div class="modal-body">
+<input type="date" class="form-control mb-3" onchange="loadHistory(this.value)">
+<div id="historyList"></div>
+</div>
+</div>
+</div>
+</div>
+
+<script>
+
+const ADMIN_PASSWORD="1234";
+const API_URL = "http://localhost:3000/api";
+
+let recipes=[];
+let bill=[];
+let selectedCategory="All";
+let cardQty={};
+let isPasswordVerified=false;
+
+// PASSWORD VERIFICATION FUNCTIONS
+function verifyPassword(){
+let enteredPass=document.getElementById("adminPass").value;
+if(enteredPass===ADMIN_PASSWORD){
+isPasswordVerified=true;
+alert("Password verified successfully!");
+document.getElementById("adminPass").value="";
+const passwordModal=bootstrap.Modal.getInstance(document.getElementById("passwordModal"));
+passwordModal.hide();
+fetchRecipes();
+updateDailyTotal();
+setInterval(updateDailyTotal, 30000);
+}else{
+alert("Wrong password. Please try again.");
+document.getElementById("adminPass").value="";
+}
+}
+
+function showPasswordModal(){
+const modal=new bootstrap.Modal(document.getElementById("passwordModal"),{
+keyboard:false,
+backdrop:'static'
+});
+modal.show();
+}
+
+// PAYMENT & BALANCE FUNCTIONS
+function showPaymentModal(){
+if(!bill.length) return alert("Empty bill");
+
+let total=bill.reduce((a,b)=>a+b.qty*b.price,0);
+document.getElementById("paymentBillAmount").innerText=total.toFixed(2);
+document.getElementById("cashAmount").value="";
+document.getElementById("balanceDisplay").innerHTML="";
+
+const paymentModal=new bootstrap.Modal(document.getElementById("paymentModal"),{
+keyboard:false,
+backdrop:'static'
+});
+paymentModal.show();
+
+// Auto-calculate balance on cash input change
+document.getElementById("cashAmount").oninput=function(){
+calculateBalance();
+};
+}
+
+function calculateBalance(){
+let billAmount=parseFloat(document.getElementById("paymentBillAmount").innerText);
+let cashAmount=parseFloat(document.getElementById("cashAmount").value)||0;
+let balance=cashAmount-billAmount;
+
+let balanceDisplay=document.getElementById("balanceDisplay");
+if(cashAmount>0){
+if(balance<0){
+balanceDisplay.innerHTML=`<div class="alert alert-danger mt-2"><strong>Insufficient Amount!</strong><br>Shortage: ₹${Math.abs(balance).toFixed(2)}</div>`;
+}else{
+balanceDisplay.innerHTML=`<div class="alert alert-success mt-2"><strong>Balance: ₹${balance.toFixed(2)}</strong></div>`;
+}
+}
+}
+
+function confirmPayment(){
+let billAmount=parseFloat(document.getElementById("paymentBillAmount").innerText);
+let cashAmount=parseFloat(document.getElementById("cashAmount").value)||0;
+
+if(!cashAmount || cashAmount<billAmount){
+alert("Please enter valid cash amount (minimum ₹"+billAmount.toFixed(2)+")");
+return;
+}
+
+checkout();
+const paymentModal=bootstrap.Modal.getInstance(document.getElementById("paymentModal"));
+paymentModal.hide();
+}
+
+function closePaymentModal(){
+const paymentModal=bootstrap.Modal.getInstance(document.getElementById("paymentModal"));
+paymentModal.hide();
+}
+
+async function saveRecipes(){
+renderCategories();
+renderRecipes();
+}
+
+async function fetchRecipes(){
+try{
+const res=await fetch(API_URL+"/recipes");
+recipes=await res.json();
+renderCategories();
+renderRecipes();
+}catch(e){
+console.error("Error fetching recipes:",e);
+alert("Cannot connect to server. Make sure backend is running on port 3000");
+}
+}
+
+function renderCategories(){
+let cats=["All",...new Set(recipes.map(r=>r.category||"Others"))];
+let html="";
+cats.forEach(c=>{
+html+=`<button class="btn btn-sm ${selectedCategory===c?'btn-dark':'btn-outline-dark'} me-1"
+onclick="selectCategory('${c}')">${c}</button>`;
+});
+document.getElementById("categoryTabs").innerHTML=html;
+}
+
+function selectCategory(c){
+selectedCategory=c;
+renderCategories();
+renderRecipes();
+}
+
+function renderRecipes(){
+let grid=document.getElementById("recipeGrid");
+grid.innerHTML="";
+
+recipes.forEach((r)=>{
+
+if(selectedCategory!=="All" && r.category!==selectedCategory) return;
+if(!cardQty[r.id]) cardQty[r.id]=1;
+
+grid.innerHTML+=`
+<div class="col-6 col-md-3 mb-3">
+
+<div class="card menu-card">
+
+<div class="image-box">
+<img src="${r.img}" onclick="addToBill(${r.id})">
+</div>
+
+<div class="card-body text-center">
+
+<div>
+<h6 class="mb-0">${r.name}</h6>
+<small>${r.category||""}</small>
+<div class="text-success">₹${r.price}</div>
+</div>
+
+<div class="qty-control">
+<button class="btn btn-outline-secondary qty-btn"
+onclick="changeCardQty(${r.id},-1)">−</button>
+
+<span id="cardQty-${r.id}">${cardQty[r.id]}</span>
+
+<button class="btn btn-outline-secondary qty-btn"
+onclick="changeCardQty(${r.id},1)">+</button>
+</div>
+
+<button class="btn btn-primary btn-sm w-100 mt-1"
+onclick="addToBill(${r.id})">Add</button>
+
+<button class="btn btn-danger btn-sm w-100 mt-1"
+onclick="deleteRecipe(${r.id})">Delete</button>
+
+</div>
+</div>
+</div>`;
+});
+}
+
+function changeCardQty(id,val){
+cardQty[id]=(cardQty[id]||1)+val;
+if(cardQty[id]<1) cardQty[id]=1;
+document.getElementById("cardQty-"+id).innerText=cardQty[id];
+}
+
+function searchItems(text){
+text=text.toLowerCase();
+document.querySelectorAll("#recipeGrid .card").forEach(card=>{
+card.style.display=card.innerText.toLowerCase().includes(text)?"":"none";
+});
+}
+
+function addRecipe(){
+let img=v("img");
+let name=v("name");
+let price=Number(v("price"));
+let category=v("category")||"Others";
+if(!img||!name||!price) return alert("Fill all fields");
+
+fetch(API_URL+"/recipes",{
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({img,name,price,category})
+}).then(res=>res.json()).then(data=>{
+if(data.success){
+alert("Recipe added");
+document.getElementById("img").value="";
+document.getElementById("name").value="";
+document.getElementById("price").value="";
+document.getElementById("category").value="";
+fetchRecipes();
+}
+}).catch(e=>alert("Error: "+e.message));
+}
+
+function deleteRecipe(id){
+let pass=prompt("Enter admin password");
+if(pass!==ADMIN_PASSWORD) return alert("Wrong password");
+
+fetch(API_URL+"/recipes/"+id,{
+method:"DELETE"
+}).then(res=>res.json()).then(data=>{
+if(data.success){
+alert("Recipe deleted");
+fetchRecipes();
+}
+}).catch(e=>alert("Error: "+e.message));
+}
+
+function addToBill(id){
+let r=recipes.find(r=>r.id===id);
+if(!r) return;
+let qty=cardQty[id]||1;
+let found=bill.find(b=>b.name===r.name);
+if(found) found.qty+=qty;
+else bill.push({name:r.name,price:r.price,qty});
+renderBill();
+}
+
+function renderBill(){
+let box=document.getElementById("billItems");
+box.innerHTML="";
+let total=0;
+
+bill.forEach((b,i)=>{
+let line=b.qty*b.price;
+total+=line;
+
+box.innerHTML+=`
+<div class="bill-item">
+<div>${b.name}</div>
+<div>
+<button class="btn btn-sm btn-outline-secondary qty-btn" onclick="changeBillQty(${i},-1)">-</button>
+${b.qty}
+<button class="btn btn-sm btn-outline-secondary qty-btn" onclick="changeBillQty(${i},1)">+</button>
+₹${line}
+<button class="btn btn-sm btn-danger" onclick="removeItem(${i})">x</button>
+</div>
+</div>`;
+});
+
+document.getElementById("total").innerText=total;
+}
+
+function changeBillQty(i,v){
+bill[i].qty+=v;
+if(bill[i].qty<=0) bill.splice(i,1);
+renderBill();
+}
+
+function removeItem(i){
+bill.splice(i,1);
+renderBill();
+}
+
+function clearBill(){
+bill=[];
+renderBill();
+}
+
+function checkout(){
+if(!bill.length) return alert("Empty bill");
+
+let total=bill.reduce((a,b)=>a+b.qty*b.price,0);
+
+fetch(API_URL+"/sales",{
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({items:bill,total})
+}).then(res=>res.json()).then(data=>{
+if(data.success){
+updateDailyTotal();
+clearBill();
+cardQty={};
+renderRecipes();
+alert("Sale saved successfully");
+}
+}).catch(e=>alert("Error: "+e.message));
+}
+
+function updateDailyTotal(){
+let today=new Date().toISOString().split("T")[0];
+fetch(API_URL+"/sales/total/"+today)
+.then(res=>{
+if(!res.ok) throw new Error('Failed to fetch daily total');
+return res.json();
+})
+.then(data=>{
+document.getElementById("dailyTotal").innerText=(data.total||0).toFixed(2);
+})
+.catch(e=>{
+console.error("Error fetching total:",e);
+document.getElementById("dailyTotal").innerText="0 (Error)";
+});
+}
+
+function printReceipt(){
+let w=window.open();
+w.document.write("<h3>Receipt</h3>");
+bill.forEach(b=>{
+w.document.write(`${b.name} x ${b.qty} = ₹${b.qty*b.price}<br>`);
+});
+w.document.write("<hr>Total ₹"+document.getElementById("total").innerText);
+w.print();
+}
+
+function loadHistory(date){
+if(!date){
+alert("Please select a date");
+return;
+}
+
+let list=document.getElementById("historyList");
+list.innerHTML="<p class='text-muted'>Loading sales history for "+date+"...</p>";
+
+fetch(API_URL+"/sales/"+date)
+.then(res=>{
+if(!res.ok) throw new Error('Server responded with status '+res.status);
+return res.json();
+})
+.then(sales=>{
+list.innerHTML="";
+
+if(!sales || sales.length===0){
+list.innerHTML="<p class='text-muted'>No sales found for this date</p>";
+return;
+}
+
+let totalForDate=0;
+sales.forEach(s=>{
+		let items;
+		try {
+			items = (typeof s.items === 'string') ? JSON.parse(s.items) : s.items;
+		} catch (parseErr) {
+			console.error('Failed to parse sale items:', parseErr, 'raw:', s.items);
+			// Fallback: try to coerce to string and parse, otherwise treat as empty array
+			try {
+				items = JSON.parse(String(s.items));
+			} catch (_) {
+				items = [];
+			}
+		}
+totalForDate+=parseFloat(s.total);
+
+list.innerHTML+=`
+<div class="border p-3 mb-2 rounded">
+<div class="d-flex justify-content-between mb-2">
+<strong>Time: ${s.sale_time}</strong>
+<strong class="text-success">₹${s.total}</strong>
+</div>
+<div class="ms-3">
+${items.map(i=>`<small>${i.name} x ${i.qty} = ₹${(i.price*i.qty).toFixed(2)}</small><br>`).join("")}
+</div>
+</div>`;
+});
+
+list.innerHTML+=`
+<div class="alert alert-info mt-3">
+<strong>Total Sales for ${date}: ₹${totalForDate.toFixed(2)}</strong>
+</div>`;
+})
+.catch(e=>{
+console.error('Error loading history:', e);
+list.innerHTML="<div class='alert alert-danger'><strong>Error Loading History</strong><br>"+e.message+"<br><small>Make sure the server is running on port 3000</small></div>";
+});
+}
+
+function v(id){return document.getElementById(id).value}
+
+// Check server connection
+async function checkServerConnection(){
+try{
+const res=await fetch(API_URL+"/health");
+if(!res.ok) throw new Error('Server not responding properly');
+const data=await res.json();
+console.log('Server health check:', data);
+return true;
+}catch(e){
+console.warn("Server connection warning:",e.message);
+return false;
+}
+}
+
+// Initialize app
+async function initApp(){
+const connected=await checkServerConnection();
+if(!connected){
+console.warn("Server may not be running. Attempting to connect anyway...");
+}
+showPasswordModal();
+}
+
+initApp();
+
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
